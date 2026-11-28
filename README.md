@@ -29,7 +29,7 @@ history and player props. Every data source is free, and it follows your
 |---|---|
 | ![Arbs, +EV bets and middles across college and NFL games](docs/screenshots/opportunities.png) | ![Game detail: prices by book, signals, line movement](docs/screenshots/game.png) |
 
-![Player props: every book's line next to each player's game-by-game numbers](docs/screenshots/props.png)
+![Player props: every book's line next to each player's game-by-game numbers, and what the opposing defense allowed](docs/screenshots/props.png)
 
 ## Install
 
