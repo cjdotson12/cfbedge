@@ -1,0 +1,40 @@
+#!/bin/sh
+# Install cfbedge for this user: the `cfbedge` command (editable, so code
+# changes apply on the next launch) plus an app launcher entry (Super+Space).
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+
+uv tool install --force --editable "$ROOT"
+BIN="$(realpath -m "$(uv tool dir --bin)")/cfbedge"
+
+# Omarchy opens TUIs in its default terminal with app id org.omarchy.cfbedge
+# and focuses the window if it's already open; elsewhere use any terminal.
+if command -v omarchy-launch-or-focus-tui >/dev/null 2>&1; then
+    EXEC="omarchy-launch-or-focus-tui $BIN"
+else
+    EXEC="xdg-terminal-exec $BIN"
+fi
+
+mkdir -p "$APPS" "$ICONS"
+cp "$ROOT/share/cfbedge.svg" "$ICONS/cfbedge.svg"
+cat > "$APPS/cfbedge.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=cfbedge
+GenericName=Football Odds
+Comment=College football and NFL odds, arbitrage, +EV, middles and props across sportsbooks
+Exec=$EXEC
+Icon=cfbedge
+Terminal=false
+Categories=Utility;Finance;
+Keywords=football;odds;betting;arbitrage;ncaa;cfb;nfl;props;
+StartupNotify=true
+EOF
+gtk-update-icon-cache "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
+
+echo "Installed $BIN and $APPS/cfbedge.desktop"
+echo "Open it with Super+Space -> cfbedge, or run: cfbedge"

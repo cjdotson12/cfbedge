@@ -1,0 +1,170 @@
+/* Colors come from the Omarchy theme via $primary, $surface and friends. */
+
+Screen {
+    background: $background;
+}
+
+.screen-title {
+    padding: 1 2 0 2;
+    text-style: bold;
+    color: $primary;
+}
+
+.status {
+    padding: 0 2 1 2;
+    color: $text-muted;
+}
+
+.section {
+    padding: 1 2 0 2;
+    text-style: bold;
+    color: $secondary;
+}
+
+.muted {
+    color: $text-muted;
+}
+
+.empty {
+    padding: 1 2;
+    color: $text-muted;
+}
+
+.hidden {
+    display: none;
+}
+
+DataTable {
+    margin: 0 1;
+    background: $background;
+    scrollbar-size: 1 1;
+}
+
+#board, #opps, #props {
+    height: 1fr;
+}
+
+DataTable > .datatable--header {
+    background: $surface;
+    color: $primary;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: $primary 30%;
+}
+
+#prices, #book-moves, #teams {
+    height: auto;
+    max-height: 24;
+}
+
+#seasons {
+    height: 1fr;
+}
+
+#filter, #team {
+    margin: 0 2 1 2;
+}
+
+#signals, #history, #players, #counts {
+    padding: 0 2;
+}
+
+#moves {
+    height: auto;
+    padding: 0 2;
+}
+
+.move {
+    width: 1fr;
+    height: auto;
+    padding-right: 2;
+}
+
+Sparkline {
+    height: 3;
+    margin-bottom: 1;
+}
+
+Sparkline > .sparkline--max-color {
+    color: $primary;
+}
+
+Sparkline > .sparkline--min-color {
+    color: $secondary;
+}
+
+#log {
+    margin: 0 2 1 2;
+    height: 1fr;
+    background: $surface;
+    border: none;
+}
+
+#sources {
+    height: auto;
+}
+
+#settings Input {
+    margin: 0 2;
+    width: 80;
+}
+
+.switch-row {
+    height: auto;
+    padding: 1 2 0 2;
+}
+
+.switch-row Label {
+    padding: 1 1;
+}
+
+.buttons {
+    height: auto;
+    padding: 1 2;
+}
+
+.buttons Button {
+    margin-right: 2;
+}
+
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: 76;
+    max-width: 95%;
+    height: auto;
+    max-height: 90%;
+    padding: 1 2;
+    background: $surface;
+    border: solid $primary;
+}
+
+.dialog-title {
+    text-style: bold;
+    color: $primary;
+    padding-bottom: 1;
+}
+
+#help {
+    overflow-y: auto;
+}
+
+Footer {
+    background: $surface;
+}
+
+#prop-detail {
+    /* A fixed height: the table above keeps its size as the cursor moves. */
+    height: 14;
+    padding: 1 2 0 2;
+    background: $surface;
+}
+
+#props-hint {
+    padding: 0 2;
+}
