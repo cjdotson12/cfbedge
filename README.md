@@ -128,7 +128,7 @@ disagree.
 ### History (`3`) and Data (`4`)
 
 - **History:** each team's record by season, straight up, against the spread and over/under. `/` finds a team.
-- **Data:** each source and its status, your remaining credits and calls, and the activity log. From here:
+- **Data:** each source and its status, your remaining credits and calls, a summary of what's stored (rows per league, seasons covered and size on disk), and the activity log. From here:
   - `s` syncs the schedule;
   - `c` checks your credits (free);
   - `w` updates the weather;

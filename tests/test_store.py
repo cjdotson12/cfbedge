@@ -84,3 +84,16 @@ def test_team_history_ats(tmp_path):
     assert (season.wins, season.losses) == (1, 1)
     assert (season.ats_w, season.ats_l, season.ats_p) == (1, 0, 1)
     assert (season.over, season.under) == (1, 1)
+
+
+def test_storage_summary(seeded):
+    from cfbedge import db, queries
+
+    with db.connect(seeded["path"]) as conn:
+        kinds = {k.label: k for k in queries.storage_summary(conn)}
+    games = kinds["Games and scores"]
+    assert games.rows == games.cfb > 20 and games.nfl == 0
+    assert kinds["Odds price changes"].rows > 0 and kinds["Odds price changes"].seasons
+    assert kinds["Player props"].rows == 0
+    # dbstat ships with the SQLite in Python builds we support; sizes are bytes.
+    assert games.size is None or games.size > 0

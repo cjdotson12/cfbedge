@@ -663,12 +663,12 @@ def sync_season(
         # Only a finished season is final; the current one is refetched.
         if year < int(current):
             set_meta(conn, f"cfbd_done_{year}", sorted(done | set(fetched)))
-        db.log_sync(conn, "cfbd", now_iso(), f"{year}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+        summary = f"{year}: " + (", ".join(f"{k} {v}" for k, v in counts.items() if k in fetched) or "nothing new")
+        if skipped:
+            summary += ("; CFBD's success-rate and explosiveness stats timed out, so they were skipped "
+                        "(EPA still loaded)")
+        db.log_sync(conn, "cfbd", now_iso(), summary)
 
-    summary = f"{year}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k in fetched)
-    if skipped:
-        summary += ("; CFBD's success-rate and explosiveness stats timed out, so they were skipped "
-                    "(EPA still loaded)")
     counts["skipped"] = skipped
     if message:
         return Result("cfbd", False, f"{summary}; stopped: {message}. Run it again later to pick up from here.",

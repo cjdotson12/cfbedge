@@ -54,7 +54,7 @@ DataTable > .datatable--cursor {
     background: $primary 30%;
 }
 
-#prices, #book-moves, #teams {
+#prices, #book-moves, #teams, #storage {
     height: auto;
     max-height: 24;
 }

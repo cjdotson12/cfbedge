@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
+from pathlib import Path
 
 from rich.text import Text
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.screen import Screen
 from textual.widgets import DataTable, Footer, Label, RichLog, Static
 
-from cfbedge import db, leagues
+from cfbedge import db, leagues, queries
 from cfbedge.sources import cfbd, odds_api
 from cfbedge.sync import cfbd_calls_this_month, get_meta
 from cfbedge.tui import fmt
@@ -41,14 +44,22 @@ class DataScreen(Screen):
         yield Static(id="title", classes="screen-title")
         yield Static(id="status", classes="status")
         yield DataTable(id="sources", cursor_type="none", zebra_stripes=True)
-        yield Label("Stored", classes="section")
-        yield Static(id="counts")
+        yield Label("Stored on this computer", classes="section")
+        yield DataTable(id="storage", cursor_type="none", zebra_stripes=True)
+        yield Static(id="counts", classes="muted")
         yield Label("Activity", classes="section")
         yield RichLog(id="log", markup=True, wrap=True, max_lines=300)
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one(DataTable).add_columns("Source", "Provides", "Limit", "Key", "Last sync", "Detail")
+        self.query_one("#sources", DataTable).add_columns("Source", "Provides", "Limit", "Key", "Last sync", "Detail")
+        storage = self.query_one("#storage", DataTable)
+        storage.add_column("What", width=32)
+        for name in ("Rows", "CFB", "NFL"):
+            storage.add_column(name, key=name)
+        storage.add_column("Seasons")
+        storage.add_column("Size")
+        self._storage_at = 0.0
         self.watch(self.app, "data_version", lambda _: self.reload(), init=False)
         self._written = self.app.activity_total - len(self.app.activity)
         self.watch(self.app, "activity_total", lambda _: self._write_activity())
@@ -61,28 +72,18 @@ class DataScreen(Screen):
         self._written = self.app.activity_total
 
     def on_screen_resume(self) -> None:
+        self._storage_at = 0.0
         self.reload()
 
     def reload(self) -> None:
         app = self.app
         c = app.colors()
-        table = self.query_one(DataTable)
+        table = self.query_one("#sources", DataTable)
         table.clear()
         with db.connect(app.db_path) as conn:
             logs = {r["source"]: r for r in conn.execute("SELECT * FROM sync_log")}
             remaining = get_meta(conn, "oddsapi_remaining")
             cfbd_calls = cfbd_calls_this_month(conn)
-            counts = {
-                name: conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
-                for name in ("games", "odds_snapshots", "historical_lines", "team_season_stats",
-                             "advanced_stats", "player_season_stats", "ratings", "weather", "venues")
-            }
-            spans = {}
-            for league in leagues.ORDER:
-                row = conn.execute(
-                    "SELECT MIN(g.season), MAX(g.season) FROM historical_lines h JOIN games g ON g.id=h.game_id "
-                    "WHERE g.league=?", (league,)).fetchone()
-                spans[league] = f"{row[0]}–{row[1]}" if row[0] else "none"
         keys = {"oddsapi": app.config.odds_api_key, "cfbd": app.config.cfbd_api_key}
         for key, name, provides, limit, url in SOURCES:
             base = key.split(":")[0]
@@ -100,13 +101,38 @@ class DataScreen(Screen):
         self.query_one("#title", Static).update(
             f"Data · t and h act on {app.league_name} (l switches)")
         self.query_one("#status", Static).update(app.status_line(long=True))
+        # Counting every table takes a moment on a big database, so the
+        # summary refreshes in the background at most every 30 seconds.
+        if time.monotonic() - self._storage_at > 30:
+            self._storage_at = time.monotonic()
+            self.load_storage()
+
+    @work(thread=True, exclusive=True, group="storage")
+    def load_storage(self) -> None:
+        path = self.app.db_path
+        with db.connect(path) as conn:
+            kinds = queries.storage_summary(conn)
+        files = {suffix: (path.parent / (path.name + suffix)) for suffix in ("", "-wal")}
+        on_disk = sum(f.stat().st_size for f in files.values() if f.exists())
+        self.app.call_from_thread(self._show_storage, kinds, on_disk)
+
+    def _show_storage(self, kinds: list[queries.StoredKind], on_disk: int) -> None:
+        c = self.app.colors()
+        table = self.query_one("#storage", DataTable)
+        table.clear()
+        biggest = max((k.size or 0 for k in kinds), default=0)
+
+        def n(v):
+            return Text("" if v is None else f"{v:,}" if v else "–", justify="right",
+                        style=c["muted"] if not v else "")
+
+        for k in kinds:
+            size = Text(human_bytes(k.size) if k.size is not None else "", justify="right",
+                        style=f"bold {c['warning']}" if k.size and k.size == biggest else "")
+            table.add_row(k.label, n(k.rows), n(k.cfb), n(k.nfl), k.seasons, size)
+        rows = sum(k.rows for k in kinds)
         self.query_one("#counts", Static).update(
-            f"{counts['games']:,} games · {counts['odds_snapshots']:,} price changes · "
-            f"{counts['historical_lines']:,} historical lines (CFB {spans['ncaaf']}, NFL {spans['nfl']}) · "
-            f"{counts['team_season_stats'] + counts['advanced_stats']:,} team stats · "
-            f"{counts['player_season_stats']:,} player stats · {counts['ratings']:,} ratings · "
-            f"{counts['weather']:,} weather · {counts['venues']:,} venues"
-        )
+            f"  {rows:,} rows · {human_bytes(on_disk)} on disk in {tilde(self.app.db_path)}")
 
     def _need_cfbd(self) -> bool:
         if not self.app.config.cfbd_api_key:
@@ -161,7 +187,7 @@ class DataScreen(Screen):
             if not all(1990 <= y <= datetime.now().year + 1 for y in years):
                 self.app.notify("Years must be between 1990 and next year.", severity="error")
                 return
-            calls = len(years) * 9
+            calls = len(years) * 10
 
             def confirmed(ok: bool | None) -> None:
                 if ok:
@@ -192,3 +218,19 @@ class DataScreen(Screen):
                         f"Seasons to fetch from {source}, as one year or a range."),
             go,
         )
+
+
+def human_bytes(n: int | None) -> str:
+    if n is None:
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def tilde(path) -> str:
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home):] if text.startswith(home + "/") else text

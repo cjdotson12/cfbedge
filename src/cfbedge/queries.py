@@ -346,3 +346,70 @@ def player_logs(conn: sqlite3.Connection, game: sqlite3.Row, players: list[str])
         position = here[0]["position"]
         out[key] = [r for r in games if not position or not r["position"] or r["position"] == position]
     return out
+
+
+# ---------------------------------------------------------------- storage
+
+
+@dataclass
+class StoredKind:
+    label: str
+    rows: int
+    cfb: int | None  # None: shared by both leagues
+    nfl: int | None
+    seasons: str
+    size: int | None  # bytes on disk, tables plus their indexes
+
+
+# (label, tables, how to find each row's league and season)
+_GAME = "JOIN games g ON g.id = t.game_id"
+_KINDS = [
+    ("Games and scores", "games", "", "t.league", "t.season"),
+    ("Odds price changes", "odds_snapshots", _GAME, "g.league", "g.season"),
+    ("Opening lines", "opening_lines", _GAME, "g.league", "g.season"),
+    ("Closing lines (history)", "historical_lines", _GAME, "g.league", "g.season"),
+    ("Player props", "prop_quotes", _GAME, "g.league", "g.season"),
+    ("Player game logs", "player_games", "", "t.league", "t.season"),
+    ("Player season stats", "player_season_stats", "", "'ncaaf'", "t.season"),
+    ("Team season stats", "team_season_stats", "LEFT JOIN teams tm ON tm.school = t.team",
+     "COALESCE(tm.league, 'ncaaf')", "t.season"),
+    ("Advanced team stats", "advanced_stats", "LEFT JOIN teams tm ON tm.school = t.team",
+     "COALESCE(tm.league, 'ncaaf')", "t.season"),
+    ("Ratings (SP+, Elo, FPI, talent)", "ratings", "", "'ncaaf'", "t.season"),
+    ("Kickoff weather", "weather", _GAME, "g.league", "g.season"),
+]
+_REFERENCE = ("teams", "team_aliases", "venues", "geo_cache")
+
+
+def table_sizes(conn: sqlite3.Connection) -> dict[str, int]:
+    """Bytes per table, counting its indexes. Empty when SQLite was built
+    without the dbstat table."""
+    try:
+        rows = conn.execute(
+            "SELECT m.tbl_name AS name, SUM(s.pgsize) AS bytes FROM dbstat s "
+            "JOIN sqlite_master m ON m.name = s.name GROUP BY m.tbl_name").fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {r["name"]: r["bytes"] for r in rows}
+
+
+def storage_summary(conn: sqlite3.Connection) -> list[StoredKind]:
+    sizes = table_sizes(conn)
+    out = []
+    for label, table, join, league, season in _KINDS:
+        by_league = {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
+            f"SELECT {league}, COUNT(*), MIN({season}), MAX({season}) FROM {table} t {join} GROUP BY 1")}
+        total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        lo = min((v[1] for v in by_league.values() if v[1]), default=None)
+        hi = max((v[2] for v in by_league.values() if v[2]), default=None)
+        out.append(StoredKind(
+            label, total,
+            by_league.get("ncaaf", (0,))[0],
+            by_league.get("nfl", (0,))[0],
+            (f"{lo}" if lo == hi else f"{lo}–{hi}") if lo else "",
+            sizes.get(table) if sizes else None,
+        ))
+    ref = sum(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in _REFERENCE)
+    out.append(StoredKind("Teams, names and venues", ref, None, None, "",
+                          sum(sizes.get(t, 0) for t in _REFERENCE) if sizes else None))
+    return out
