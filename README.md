@@ -58,7 +58,7 @@ the rest. Each takes a minute to get.
 2. **Open cfbedge, press `5` (Settings)**, paste both keys and press **Ctrl+S**.
 3. **Press `r`** to pull every book's odds for the league shown (3 credits). After that, odds refresh on their own.
 4. **Press `4` (Data), then `t`** to load this season's teams and stats (about 11 CFBD calls).
-5. **Press `h`** and enter `2014-2025` to load college history (about 9 calls a season).
+5. **Press `h`** and enter `2014-2025` to load college history (about 10 calls a season).
 6. **Press `l`** to switch to the NFL, then **`4`**, **`h`**, `2010-2025`. NFL history comes free from nflverse, with no key, and downloads in seconds.
 
 Press **`?`** anywhere to see every shortcut.

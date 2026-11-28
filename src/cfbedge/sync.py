@@ -506,7 +506,11 @@ def _float(v) -> float | None:
         return None
 
 
-SEASON_PARTS = ("games", "lines", "team_stats", "advanced", "players", "ratings")
+SEASON_PARTS = ("games", "lines", "team_stats", "ppa", "advanced", "players", "ratings")
+# Nice to have: success rate and explosiveness. CFBD often times out on whole
+# seasons of these, and EPA already comes from "ppa", so a failure here is
+# noted and the rest of the season still loads.
+OPTIONAL_PARTS = {"advanced"}
 
 
 def sync_season(
@@ -527,16 +531,20 @@ def sync_season(
     if not todo:
         return Result("cfbd", True, f"{year}: already complete")
     fetched: dict[str, list] = {}
+    skipped: list[str] = []
+    message = ""
     with client() as http:
-        try:
-            api = _cfbd(config, http, db_path)
-            for part in todo:
+        api = _cfbd(config, http, db_path)
+        for part in todo:
+            try:
                 if part == "games":
                     fetched["games"] = api.games(year)
                 elif part == "lines":
                     fetched["lines"] = api.lines(year)
                 elif part == "team_stats":
                     fetched["team_stats"] = api.team_stats(year)
+                elif part == "ppa":
+                    fetched["ppa"] = api.ppa_teams(year)
                 elif part == "advanced":
                     fetched["advanced"] = api.advanced_stats(year)
                 elif part == "players":
@@ -544,11 +552,13 @@ def sync_season(
                 elif part == "ratings":
                     fetched["ratings"] = [("sp", api.sp(year)), ("elo", api.elo(year)),
                                           ("fpi", api.fpi(year)), ("talent", api.talent(year))]
-        except SourceError as e:
-            # Keep whatever arrived before the failure.
-            message = str(e)
-        else:
-            message = ""
+            except SourceError as e:
+                if part in OPTIONAL_PARTS:
+                    skipped.append(part)
+                    continue
+                # Keep whatever arrived before the failure; the next run resumes here.
+                message = str(e)
+                break
 
     counts: dict[str, int] = {}
     with db.connect(db_path) as conn:
@@ -605,6 +615,15 @@ def sync_season(
         counts["team_stats"] = len(rows)
 
         rows = []
+        for r in fetched.get("ppa", []):
+            for side in ("offense", "defense"):
+                value = _float((r.get(side) or {}).get("overall"))
+                if value is not None:
+                    rows.append((year, r.get("team"), side, "ppa", value))
+        conn.executemany("INSERT OR REPLACE INTO advanced_stats VALUES (?,?,?,?,?)", rows)
+        counts["ppa"] = len(rows)
+
+        rows = []
         for r in fetched.get("advanced", []):
             for side in ("offense", "defense"):
                 flat: dict[str, float] = {}
@@ -646,9 +665,14 @@ def sync_season(
             set_meta(conn, f"cfbd_done_{year}", sorted(done | set(fetched)))
         db.log_sync(conn, "cfbd", now_iso(), f"{year}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
 
-    summary = f"{year}: " + ", ".join(f"{k} {v}" for k, v in counts.items())
+    summary = f"{year}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k in fetched)
+    if skipped:
+        summary += ("; CFBD's success-rate and explosiveness stats timed out, so they were skipped "
+                    "(EPA still loaded)")
+    counts["skipped"] = skipped
     if message:
-        return Result("cfbd", False, f"{summary}; stopped: {message}", counts)
+        return Result("cfbd", False, f"{summary}; stopped: {message}. Run it again later to pick up from here.",
+                      counts)
     return Result("cfbd", True, summary, counts)
 
 

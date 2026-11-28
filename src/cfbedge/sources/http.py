@@ -33,7 +33,7 @@ def get_json(c: httpx.Client, source: str, url: str, **kwargs):
         try:
             response = c.get(url, **kwargs)
         except httpx.TimeoutException:
-            raise SourceError(f"{source} timed out") from None
+            raise SourceError(f"{source} timed out (the service is slow or busy)") from None
         except httpx.HTTPError as e:
             raise SourceError(f"{source} could not be reached ({type(e).__name__})") from None
         if response.status_code not in RETRY_STATUSES or delay is None:

@@ -261,9 +261,13 @@ class CFBEdge(App):
             self.call_from_thread(self._finished, "CFBD teams", r, False)
             if not r.ok:
                 return
+        parts = sync.SEASON_PARTS
         for year in years:
             current = year >= self.current_season()
-            r = sync.sync_season(self.config, year, self.db_path, force=force or current)
+            r = sync.sync_season(self.config, year, self.db_path, parts=parts, force=force or current)
+            if r.details.get("skipped"):
+                # CFBD timed out on it once; don't wait on it again for every season.
+                parts = tuple(p for p in parts if p not in r.details["skipped"])
             self.call_from_thread(self._finished, f"CFBD {year}", r, True)
             if not r.ok:
                 self.call_from_thread(self.notify, r.message, severity="error")

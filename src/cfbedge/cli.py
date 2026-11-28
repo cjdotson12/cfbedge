@@ -71,9 +71,12 @@ def cmd_sync(args, config: Config) -> int:
         else:
             years = _years(args.seasons)
             results.append(sync.sync_reference(config, max(years), path))
+            parts = sync.SEASON_PARTS
             for y in years:
-                r = sync.sync_season(config, y, path)
+                r = sync.sync_season(config, y, path, parts=parts)
                 results.append(r)
+                # A part CFBD timed out on once is left out for the remaining seasons.
+                parts = tuple(p for p in parts if p not in r.details.get("skipped", []))
                 if not r.ok:
                     break
                 if args.weather:

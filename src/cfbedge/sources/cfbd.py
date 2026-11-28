@@ -32,8 +32,10 @@ class CFBD:
         self.headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
         self.on_call = on_call
 
-    def get(self, path: str, **params):
-        data, _ = get_json(self.c, "CollegeFootballData", f"{BASE}{path}", params=params, headers=self.headers)
+    def get(self, path: str, timeout: float | None = None, **params):
+        extra = {"timeout": httpx.Timeout(timeout, connect=10.0)} if timeout else {}
+        data, _ = get_json(self.c, "CollegeFootballData", f"{BASE}{path}", params=params, headers=self.headers,
+                           **extra)
         if self.on_call:
             self.on_call(path)
         return data
@@ -53,11 +55,18 @@ class CFBD:
     def team_stats(self, year: int) -> list[dict]:
         return self.get("/stats/season", year=year)
 
+    def ppa_teams(self, year: int) -> list[dict]:
+        """Season EPA (CFBD calls it PPA) per play for each team's offense and
+        defense. Small and fast, unlike the full advanced stats."""
+        return self.get("/ppa/teams", year=year)
+
     def advanced_stats(self, year: int) -> list[dict]:
-        return self.get("/stats/season/advanced", year=year, excludeGarbageTime="true")
+        # CFBD computes this on request; whole seasons can take minutes or
+        # time out on its side, so give it longer than other calls.
+        return self.get("/stats/season/advanced", timeout=60, year=year, excludeGarbageTime="true")
 
     def player_stats(self, year: int) -> list[dict]:
-        return self.get("/stats/player/season", year=year)
+        return self.get("/stats/player/season", timeout=120, year=year)
 
     def game_players(self, year: int, team: str, season_type: str = "regular") -> list[dict]:
         """Box score player stats for every game a team played: one call."""
