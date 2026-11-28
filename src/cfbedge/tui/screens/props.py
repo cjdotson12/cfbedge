@@ -8,6 +8,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.screen import Screen
+from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Footer, Static
 
 from cfbedge import db, leagues, queries, sync
@@ -17,6 +18,8 @@ from cfbedge.tui import fmt
 from cfbedge.tui.modals import ConfirmScreen
 
 GAMES_SHOWN = 12
+# Books' numbers shown either side of the main line in the detail panel.
+NEARBY_LINES = 2
 FILTERS = [None, *props.MARKETS]
 
 
@@ -42,7 +45,8 @@ class PropsScreen(Screen):
         yield Static(id="status", classes="status")
         yield DataTable(id="props", cursor_type="row", zebra_stripes=True)
         yield Static(id="empty", classes="empty")
-        yield Static(id="prop-detail")
+        with VerticalScroll(id="prop-detail-box"):
+            yield Static(id="prop-detail")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -200,7 +204,10 @@ class PropsScreen(Screen):
             if q.point is None:
                 continue
             by_point.setdefault(q.point, {}).setdefault(q.book, {})[q.side] = q
-        for point in sorted(by_point):
+        points = sorted(by_point)
+        main = points.index(line.point) if line.point in points else 0
+        shown = points[max(0, main - NEARBY_LINES):main + NEARBY_LINES + 1]
+        for point in shown:
             label = "1+ TD" if line.market == "player_anytime_td" else f"{point:g}"
             out.append(f"  {label:>7}  ", style="bold" if point == line.point else c["muted"])
             parts = []
@@ -214,6 +221,9 @@ class PropsScreen(Screen):
                 parts.append(f"{book} {names[0]} {fmt_american(o.price) if o else '-'} / "
                              f"{names[1]} {fmt_american(u.price) if u else '-'}{opened}")
             out.append("   ".join(parts) + "\n")
+        if len(shown) < len(points):
+            out.append(f"  {len(points) - len(shown)} more numbers from {points[0]:g} to {points[-1]:g}\n",
+                       style=c["muted"])
         if line.fair_over is not None:
             out.append(f"  Fair chance of over: {fmt.pct(line.fair_over)} (books' prices without the vig)\n",
                        style=c["muted"])
@@ -230,7 +240,48 @@ class PropsScreen(Screen):
                 out.append(f" {vs}    ", style=c["muted"])
         elif rec is None:
             out.append("  No game stats found for this player this season.", style=c["muted"])
+        self._defense(line, out, c)
         detail.update(out)
+
+    def _defense(self, line: props.PropLine, out: Text, c: dict) -> None:
+        """What the other team's defense allowed in this stat, game by game."""
+        g = self.game
+        if line.team not in (g["home"], g["away"]) or line.stat is None:
+            return
+        defense = g["away"] if line.team == g["home"] else g["home"]
+        key = props.match_player(line.player, self.logs)
+        position = (self.logs[key][0].get("position") or None) if key else None
+        with db.connect(self.app.db_path) as conn:
+            games = queries.defense_log(conn, g["league"], g["season"], defense, line.stat, position)
+            rank = queries.defense_rank(conn, g["league"], g["season"], defense, line.stat)
+        name = fmt.team(g, "home" if defense == g["home"] else "away")
+        out.append(f"\n\n  {name} defense vs {line.label.lower()}", style=f"bold {c['primary']}")
+        games = [x for x in games if x["total"] is not None]
+        if not games:
+            out.append("  no games stored yet", style=c["muted"])
+            return
+        # College box scores have no positions; name the role by the stat.
+        role = {"pass_yds": "passer", "rush_yds": "rusher", "rec": "receiver", "rec_yds": "receiver"}.get(
+            line.stat, "player")
+        who = f"a {position or role}"
+        td = line.market == "player_anytime_td"
+        hits = sum(1 for x in games if (x["top"] or 0) > line.point)
+        avg = sum(x["total"] for x in games) / len(games)
+        bits = [f"{who} {'scored' if td else f'went over {line.point:g}'} in {hits} of {len(games)} games",
+                f"allows {avg:.1f} per game" if td or line.stat == "rec" else f"allows {avg:.0f} per game"]
+        if rank:
+            n, total = rank[0], rank[1]
+            bits[-1] += f" ({ordinal(n)} most of {total})"
+        out.append(": " + " · ".join(bits), style="bold")
+        # Passing yards: the top passer is the team total, so show it once.
+        both = line.stat != "pass_yds"
+        out.append(f"\n  best {position or role}" + (" / team total" if both else "") +
+                   " allowed, latest first\n  ", style=c["muted"])
+        for x in games:
+            top = x["top"] or 0
+            out.append(f"{top:g}", style=f"bold {c['success']}" if top > line.point else "")
+            extra = f"/{x['total']:g}" if both else ""
+            out.append(f"{extra} {fmt_opp(g, x['offense'])}    ", style=c["muted"])
 
     # ------------------------------------------------------------ actions
 
@@ -264,3 +315,8 @@ def fmt_opp(game, opponent: str | None) -> str:
     words = opponent.split()
     # NFL: the nickname reads best ("Bills"); college: the school.
     return f"v {words[-1] if game['league'] == 'nfl' and len(words) > 1 else opponent}"
+
+
+def ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"

@@ -115,7 +115,7 @@ Each row is one player and prop type: passing yards, rushing yards, receiving ya
 - any arb or +EV;
 - the player's number in **every game this season**, latest first, with overs highlighted, plus the hit count and average.
 
-The panel below lists every book's price at every number, and the opponent in each game.
+The panel below lists every book's price near the line and the opponent in each game. It also shows **the other team's defense against that stat**: what it allowed in every game this season (the best player at the same position, and the team total), how often someone went over this line against it, and, for the NFL, where it ranks among all 32 defenses.
 
 - **DraftKings' NFL lines and all the game stats are free**, and load when you open the screen.
 - **Every book's props cost credits**, so they're pulled only when you press **`p`** on that screen. It asks first, then costs up to 5 credits for that game: 1 per prop type, covering all the books.

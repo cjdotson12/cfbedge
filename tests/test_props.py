@@ -101,7 +101,7 @@ def test_nflverse_player_weeks():
     assert [g.td for g in games if g.player == "Courtland Sutton"] == [1, 0, 2]
 
 
-def test_cfbd_game_players_keeps_one_team():
+def test_cfbd_game_players_keeps_both_teams():
     data = [{"id": 1, "teams": [
         {"team": "Ohio State", "categories": [
             {"name": "passing", "types": [{"name": "YDS", "athletes": [{"id": "9", "name": "Julian Sayin", "stat": "235"}]}]},
@@ -109,10 +109,11 @@ def test_cfbd_game_players_keeps_one_team():
         {"team": "Michigan", "categories": [
             {"name": "passing", "types": [{"name": "YDS", "athletes": [{"id": "5", "name": "Bryce Underwood", "stat": "150"}]}]}]},
     ]}]
-    rows = cfbd.parse_game_players(data, lambda name: name == "Ohio State")
-    assert len(rows) == 1
-    assert rows[0]["player"] == "Julian Sayin" and rows[0]["pass_yds"] == 235 and rows[0]["td"] == 1
-    assert rows[0]["opponent"] == "Michigan"
+    rows = {r["player"]: r for r in cfbd.parse_game_players(data)}
+    sayin, underwood = rows["Julian Sayin"], rows["Bryce Underwood"]
+    assert sayin["pass_yds"] == 235 and sayin["td"] == 1 and sayin["opponent"] == "Michigan"
+    # The opponent's players are kept too: what Ohio State's defense allowed.
+    assert underwood["team"] == "Michigan" and underwood["opponent"] == "Ohio State"
 
 
 def test_espn_prop_bets():
@@ -178,7 +179,8 @@ async def test_props_screen(nfl_db, config, monkeypatch, tmp_path):
         cells = [str(c) for c in table.get_row_at(0)]
         assert cells[0] == "Bo Nix" and cells[8] == "2/4" and "ARB" in cells[7]
         assert "250" in cells[10]
-        assert "Bo Nix" in str(screen.query_one("#prop-detail").render())
+        detail = str(screen.query_one("#prop-detail").render())
+        assert "Bo Nix" in detail and "Steelers defense vs pass yds" in detail
         await pilot.press("f")  # pass yards only
         await pilot.pause()
         assert table.row_count == 1
@@ -190,3 +192,29 @@ def nfl_db(tmp_path):
     path = db.init(tmp_path / "nfl.db")
     sync.store_scoreboard(path, load("espn_nfl_scoreboard.json"), "nfl")
     return path
+
+
+def test_defense_log_and_rank(tmp_path):
+    from cfbedge.sources.nflverse import TEAMS
+
+    path = db.init(tmp_path / "d.db")
+    abbrs = sorted({a for a in TEAMS if a not in ("OAK", "SD", "STL", "LAR")})
+    rows = []
+    # Every team plays three games against KC's offense; Denver gives up the most.
+    for i, abbr in enumerate(abbrs):
+        for week in (1, 2, 3):
+            rows.append({"player_display_name": "Patrick Mahomes", "position": "QB", "season": 2026, "week": week,
+                         "season_type": "REG", "game_id": f"g{abbr}{week}", "team": "KC", "opponent_team": abbr,
+                         "passing_yards": 200 + (100 if abbr == "DEN" else i)})
+            rows.append({"player_display_name": "Travis Kelce", "position": "TE", "season": 2026, "week": week,
+                         "season_type": "REG", "game_id": f"g{abbr}{week}", "team": "KC", "opponent_team": abbr,
+                         "receiving_yards": 50, "receptions": 5})
+    with db.connect(path) as conn:
+        sync._store_player_games(conn, "nfl", 2026, [vars(p) for p in nflverse.parse_player_weeks(player_csv(rows))])
+        log = queries.defense_log(conn, "nfl", 2026, "Denver Broncos", "pass_yds", "QB")
+        assert [x["top"] for x in log] == [300, 300, 300] and log[0]["offense"] == "Kansas City Chiefs"
+        te = queries.defense_log(conn, "nfl", 2026, "Denver Broncos", "rec_yds", "WR")
+        assert te[0]["top"] is None and te[0]["total"] == 50  # no WR caught one; the team total still counts
+        rank, n, avg = queries.defense_rank(conn, "nfl", 2026, "Denver Broncos", "pass_yds")
+        assert (rank, n, avg) == (1, 32, 300)
+        assert queries.defense_rank(conn, "nfl", 2026, "Denver Broncos", "pass_yds", min_teams=40) is None

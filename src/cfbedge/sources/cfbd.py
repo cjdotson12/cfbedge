@@ -104,37 +104,36 @@ BOX_STATS = {
 }
 
 
-def parse_game_players(data: list[dict], is_team) -> list[dict]:
-    """Rows for the requested team only (each game lists both teams).
-    is_team(name) says whether a CFBD team name is that team."""
+def parse_game_players(data: list[dict]) -> list[dict]:
+    """Every player in every game of a team's box scores: the team's own
+    players and, from the same call, the opponents' (what its defense
+    allowed). Team names are CFBD's; game_index orders the games."""
     out = []
-    for game in data or []:
+    for index, game in enumerate(data or []):
         teams = game.get("teams") or []
-        mine = [t for t in teams if is_team(t.get("team", ""))]
-        if not mine:
-            continue
-        team = mine[0]
-        opponent = next((t.get("team") for t in teams if t is not team), None)
-        players: dict[str, dict] = {}
-        for cat in team.get("categories") or []:
-            for kind in cat.get("types") or []:
-                col = BOX_STATS.get((cat.get("name"), kind.get("name")))
-                if not col:
-                    continue
-                for a in kind.get("athletes") or []:
-                    try:
-                        value = float(a.get("stat"))
-                    except (TypeError, ValueError):
+        for team in teams:
+            opponent = next((t.get("team") for t in teams if t is not team), None)
+            players: dict[str, dict] = {}
+            for cat in team.get("categories") or []:
+                for kind in cat.get("types") or []:
+                    col = BOX_STATS.get((cat.get("name"), kind.get("name")))
+                    if not col:
                         continue
-                    p = players.setdefault(str(a.get("id") or a.get("name")), {"player": a.get("name", "")})
-                    p[col] = value
-        for p in players.values():
-            if not p["player"] or p["player"].lower() == "team":
-                continue
-            out.append({
-                "game_id": str(game.get("id")), "player": p["player"], "opponent": opponent,
-                "pass_yds": p.get("pass_yds", 0.0), "rush_yds": p.get("rush_yds", 0.0), "rec": p.get("rec", 0.0),
-                "rec_yds": p.get("rec_yds", 0.0), "pass_td": p.get("pass_td", 0.0),
-                "td": p.get("rush_td", 0.0) + p.get("rec_td", 0.0),
-            })
+                    for a in kind.get("athletes") or []:
+                        try:
+                            value = float(a.get("stat"))
+                        except (TypeError, ValueError):
+                            continue
+                        p = players.setdefault(str(a.get("id") or a.get("name")), {"player": a.get("name", "")})
+                        p[col] = value
+            for p in players.values():
+                if not p["player"] or p["player"].lower() == "team":
+                    continue
+                out.append({
+                    "game_id": str(game.get("id")), "game_index": index, "player": p["player"],
+                    "team": team.get("team", ""), "opponent": opponent,
+                    "pass_yds": p.get("pass_yds", 0.0), "rush_yds": p.get("rush_yds", 0.0), "rec": p.get("rec", 0.0),
+                    "rec_yds": p.get("rec_yds", 0.0), "pass_td": p.get("pass_td", 0.0),
+                    "td": p.get("rush_td", 0.0) + p.get("rec_td", 0.0),
+                })
     return out

@@ -158,11 +158,16 @@ Footer {
     background: $surface;
 }
 
-#prop-detail {
+#prop-detail-box {
     /* A fixed height: the table above keeps its size as the cursor moves. */
-    height: 14;
-    padding: 1 2 0 2;
+    height: 18;
     background: $surface;
+    scrollbar-size: 1 1;
+}
+
+#prop-detail {
+    height: auto;
+    padding: 1 2 0 2;
 }
 
 #props-hint {

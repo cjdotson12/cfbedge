@@ -692,7 +692,9 @@ def _store_player_games(conn: sqlite3.Connection, league: str, season: int, rows
     from cfbedge.analysis.props import player_key
 
     if team:
-        conn.execute("DELETE FROM player_games WHERE league=? AND season=? AND team=?", (league, season, team))
+        # A team's box scores hold its players and the opponents it faced.
+        conn.execute("DELETE FROM player_games WHERE league=? AND season=? AND (team=? OR opponent=?)",
+                     (league, season, team, team))
     else:
         conn.execute("DELETE FROM player_games WHERE league=? AND season=?", (league, season))
     conn.executemany(
@@ -723,7 +725,7 @@ def sync_player_logs(
             todo = [] if not force and _fresh(conn, f"player_games:nfl:{season}", PLAYER_LOG_MAX_AGE) else [None]
         else:
             todo = [t for t in (game["away"], game["home"])
-                    if force or not _fresh(conn, f"player_games:ncaaf:{season}:{t}", PLAYER_LOG_MAX_AGE)]
+                    if force or not _fresh(conn, f"player_games:v2:ncaaf:{season}:{t}", PLAYER_LOG_MAX_AGE)]
     if not todo:
         return Result("players", True, "Player stats are up to date", {"fetched": 0})
     if league == "ncaaf" and not config.cfbd_api_key:
@@ -743,12 +745,14 @@ def sync_player_logs(
                 rows = []
                 for kind in kinds:
                     data = api.game_players(season, team, kind)
-                    parsed = cfbd_source.parse_game_players(data, lambda name, t=team: matcher.resolve(name) == t)
-                    for i, r in enumerate(parsed):
-                        r["seq"] = weeks.get(r["game_id"]) or (i + 1 + (100 if kind == "postseason" else 0))
-                        r["team"] = team
+                    for r in cfbd_source.parse_game_players(data):
+                        r["team"] = matcher.resolve(r["team"]) or r["team"]
                         r["opponent"] = matcher.resolve(r["opponent"] or "") or r["opponent"]
-                    rows.extend(parsed)
+                        if team not in (r["team"], r["opponent"]):
+                            continue
+                        r["seq"] = weeks.get(r["game_id"]) or (
+                            r["game_index"] + 1 + (100 if kind == "postseason" else 0))
+                        rows.append(r)
                 fetched[team] = rows
     except SourceError as e:
         return Result("players", False, str(e))
@@ -759,7 +763,9 @@ def sync_player_logs(
     with db.connect(db_path) as conn:
         for team, rows in fetched.items():
             _store_player_games(conn, league, season, rows, team)
-            set_meta(conn, f"player_games:{league}:{season}" + (f":{team}" if team else ""), at)
+            # v2 college logs include the opponents' players: what each defense allowed.
+            key = f"player_games:nfl:{season}" if team is None else f"player_games:v2:ncaaf:{season}:{team}"
+            set_meta(conn, key, at)
     count = sum(len(r) for r in fetched.values())
     return Result("players", True, f"{count} player games", {"fetched": count})
 

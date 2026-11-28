@@ -413,3 +413,45 @@ def storage_summary(conn: sqlite3.Connection) -> list[StoredKind]:
     out.append(StoredKind("Teams, names and venues", ref, None, None, "",
                           sum(sizes.get(t, 0) for t in _REFERENCE) if sizes else None))
     return out
+
+
+# ---------------------------------------------------------------- defense vs props
+
+_STATS = {"pass_yds", "rush_yds", "rec", "rec_yds", "td"}
+
+
+def defense_log(conn: sqlite3.Connection, league: str, season: int, defense: str, stat: str,
+                position: str | None = None) -> list[dict]:
+    """What a defense allowed in each game this season, latest first: the
+    offense it faced, that offense's total, and the best single player at
+    one position (any position when None)."""
+    if stat not in _STATS:
+        return []
+    rows = conn.execute(
+        f"""SELECT game_id, MAX(seq) AS seq, team AS offense, SUM({stat}) AS total,
+                   MAX(CASE WHEN ? IS NULL OR position = ? THEN {stat} END) AS top
+            FROM player_games WHERE league=? AND season=? AND opponent=?
+            GROUP BY game_id, team ORDER BY seq DESC""",
+        (position, position, league, season, defense),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def defense_rank(conn: sqlite3.Connection, league: str, season: int, defense: str, stat: str,
+                 min_teams: int = 20) -> tuple[int, int, float] | None:
+    """(rank, teams ranked, average allowed per game), most allowed first.
+    None when too few defenses are stored to rank (college stores only the
+    teams whose props were opened)."""
+    if stat not in _STATS:
+        return None
+    rows = conn.execute(
+        f"""SELECT opponent, AVG(total) AS avg FROM (
+                SELECT opponent, game_id, SUM({stat}) AS total FROM player_games
+                WHERE league=? AND season=? AND opponent IS NOT NULL GROUP BY opponent, game_id)
+            GROUP BY opponent HAVING COUNT(*) >= 3 ORDER BY avg DESC""",
+        (league, season),
+    ).fetchall()
+    order = [r["opponent"] for r in rows]
+    if len(order) < min_teams or defense not in order:
+        return None
+    return order.index(defense) + 1, len(order), rows[order.index(defense)]["avg"]
